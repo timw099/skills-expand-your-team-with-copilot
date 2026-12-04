@@ -1,4 +1,27 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const themeToggle = document.getElementById("theme-toggle");
+
+  function setDarkMode(enabled) {
+    document.body.classList.toggle("dark-mode", enabled);
+    themeToggle.setAttribute("aria-pressed", String(enabled));
+  }
+
+  try {
+    setDarkMode(localStorage.getItem("darkMode") === "true");
+  } catch (error) {
+    setDarkMode(false);
+  }
+
+  themeToggle.addEventListener("click", () => {
+    const enabled = !document.body.classList.contains("dark-mode");
+    setDarkMode(enabled);
+    try {
+      localStorage.setItem("darkMode", String(enabled));
+    } catch (error) {
+      // The switch still works when browser storage is unavailable.
+    }
+  });
+
   // DOM elements
   const activitiesList = document.getElementById("activities-list");
   const messageDiv = document.getElementById("message");
@@ -42,6 +65,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let searchQuery = "";
   let currentDay = "";
   let currentTimeRange = "";
+  const sharedActivity = new URLSearchParams(window.location.search).get("activity");
+  let sharedActivityPending = Boolean(sharedActivity);
 
   // Authentication state
   let currentUser = null;
@@ -406,6 +431,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Apply search and filter, and handle weekend filter in client
       displayFilteredActivities();
+
+      if (sharedActivityPending) {
+        sharedActivityPending = false;
+        const sharedCard = Array.from(activitiesList.children).find(
+          (card) => card.dataset.activityName === sharedActivity
+        );
+        if (sharedCard) {
+          sharedCard.scrollIntoView({ block: "center" });
+        } else {
+          showMessage("The shared activity could not be found.", "error");
+        }
+      }
     } catch (error) {
       activitiesList.innerHTML =
         "<p>Failed to load activities. Please try again later.</p>";
@@ -489,6 +526,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderActivityCard(name, details) {
     const activityCard = document.createElement("div");
     activityCard.className = "activity-card";
+    activityCard.dataset.activityName = name;
+    if (name === sharedActivity) {
+      activityCard.classList.add("shared-activity");
+    }
 
     // Calculate spots and capacity
     const totalSpots = details.max_participants;
@@ -583,6 +624,14 @@ document.addEventListener("DOMContentLoaded", () => {
         `
         }
       </div>
+      <div class="share-actions" role="group">
+        <span>Share:</span>
+        <a class="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <a class="share-facebook" target="_blank" rel="noopener noreferrer">Facebook</a>
+        <a class="share-email">Email</a>
+        <button type="button" class="share-copy">Copy link</button>
+      </div>
+      <div class="share-status" role="status"></div>
     `;
 
     if (details.difficulty) {
@@ -592,6 +641,36 @@ document.addEventListener("DOMContentLoaded", () => {
       difficulty.appendChild(label);
       difficulty.appendChild(document.createTextNode(details.difficulty));
     }
+
+    const activityUrl = new URL(window.location.pathname, window.location.origin);
+    activityUrl.searchParams.set("activity", name);
+    const shareText = `Check out ${name} at Mergington High School!`;
+    const whatsappUrl = new URL("https://wa.me/");
+    whatsappUrl.searchParams.set("text", `${shareText} ${activityUrl.href}`);
+    const facebookUrl = new URL("https://www.facebook.com/sharer/sharer.php");
+    facebookUrl.searchParams.set("u", activityUrl.href);
+    const emailParams = new URLSearchParams({
+      subject: `Check out ${name}`,
+      body: `${shareText}\n\n${activityUrl.href}`,
+    });
+
+    activityCard.querySelector(".share-actions").setAttribute("aria-label", `Share ${name}`);
+    activityCard.querySelector(".share-whatsapp").href = whatsappUrl.href;
+    activityCard.querySelector(".share-facebook").href = facebookUrl.href;
+    activityCard.querySelector(".share-email").href = `mailto:?${emailParams}`;
+    activityCard.querySelector(".share-copy").addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+          throw new Error("Clipboard unavailable");
+        }
+        await navigator.clipboard.writeText(activityUrl.href);
+        activityCard.querySelector(".share-status").textContent = "Link copied!";
+      } catch (error) {
+        activityCard.querySelector(".share-status").textContent =
+          "Copy the link from the dialog.";
+        window.prompt("Copy this activity link:", activityUrl.href);
+      }
+    });
 
     // Add click handlers for delete buttons
     const deleteButtons = activityCard.querySelectorAll(".delete-participant");
